@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Freezer Slot Palette v3</title>
+
+<style>
+:root{
+  --mon:#FFD8B5; --tue:#FFF2A6; --wed:#CDE8FF;
+  --thu:#D8F3C2; --fri:#E7D4FF; --none:#EFEFF3;
+  --bg:#FAFAFD; --text:#333; --border:#CFD2D8;
+}
+body{margin:0;background:var(--bg);font-family:-apple-system;}
+header{padding:10px;font-size:18px;font-weight:700;text-align:center;}
+
+#palette,#modes{display:flex;gap:6px;margin:10px;padding:0 6px;}
+.btn{flex:1;padding:8px 0;text-align:center;border-radius:8px;font-size:14px;font-weight:600;border:1px solid #bbb;}
+.btn.active{border:2px solid #333;}
+
+.mon{background:var(--mon);} .tue{background:var(--tue);}
+.wed{background:var(--wed);} .thu{background:var(--thu);}
+.fri{background:var(--fri);} .none{background:var(--none);}
+
+.normal{background:#EDEDED;} .out{background:#EDEDED;} .swap{background:#EDEDED;}
+.normal.active,.out.active,.swap.active{background:#333;color:#fff;}
+
+#grid{display:flex;gap:5px;margin:10px 6px 70px;}
+.col{flex:1;display:flex;flex-direction:column;gap:5px;}
+.cell{
+  background:var(--none);border-radius:10px;border:1px solid var(--border);
+  padding:14px 0;text-align:center;font-size:13px;user-select:none;cursor:pointer;
+}
+
+/* 出庫バー（固定） */
+#outbox{
+  position:fixed;bottom:0;left:0;right:0;
+  background:#fff;border-top:2px solid #ddd;padding:10px;text-align:center;
+  font-size:15px;font-weight:700;
+}
+</style>
+</head>
+
+<body>
+
+<header>Freezer Slot Palette v3</header>
+
+<!-- 色パレット -->
+<div id="palette">
+  <div class="btn mon"  data-col="mon">月</div>
+  <div class="btn tue"  data-col="tue">火</div>
+  <div class="btn wed"  data-col="wed">水</div>
+  <div class="btn thu"  data-col="thu">木</div>
+  <div class="btn fri"  data-col="fri">金</div>
+  <div class="btn none" data-col="none">空</div>
+</div>
+
+<!-- モード切替 -->
+<div id="modes">
+  <div class="btn normal" data-mode="normal">通常</div>
+  <div class="btn out"    data-mode="out">出庫</div>
+  <div class="btn swap"   data-mode="swap">整理</div>
+</div>
+
+<!-- グリッド生成位置 -->
+<div id="grid"></div>
+
+<div id="outbox">📦 出庫：月0 火0 水0 木0 金0</div>
+
+<script>
+/*=== 状態永続保存キー ===*/
+const KEY="freezer-palette-v3-data";
+
+let color="mon", mode="normal", swap=null;
+let out={mon:0,tue:0,wed:0,thu:0,fri:0};
+let cells=[];
+
+/*=== 配列構造（A5/B4/C4/D4/E5）===*/
+const layout=[5,4,4,4,5];
+
+function colorCSS(c){
+  return {mon:"var(--mon)",tue:"var(--tue)",wed:"var(--wed)",
+          thu:"var(--thu)",fri:"var(--fri)",none:"var(--none)"}[c];
+}
+
+/*=== セル押下 ===*/
+function tap(c){
+  // 出庫
+  if(mode==="out" && c.dataset.color!=="none"){
+    out[c.dataset.color]++; c.dataset.color="none";
+    c.style.background=colorCSS("none");
+    update(); save(); return;
+  }
+
+  // 整理
+  if(mode==="swap"){
+    if(!swap){ swap=c; c.style.outline="3px solid #333"; }
+    else{
+      const t=swap.dataset.color;
+      swap.dataset.color=c.dataset.color; swap.style.background=colorCSS(swap.dataset.color);
+      c.dataset.color=t; c.style.background=colorCSS(t);
+      swap.style.outline="none"; swap=null;
+      save(); update();
+    }
+    return;
+  }
+
+  // 通常 塗る
+  c.dataset.color=color; c.style.background=colorCSS(color);
+  save(); update();
+}
+
+/*=== UI更新 / 保存 / 読込 ===*/
+function update(){
+  document.getElementById("outbox").innerText=`📦 出庫：月${out.mon} 火${out.tue} 水${out.wed} 木${out.thu} 金${out.fri}`;
+  document.querySelectorAll("#palette .btn").forEach(b=>b.classList.toggle("active",b.dataset.col===color));
+  document.querySelectorAll("#modes .btn").forEach(b=>b.classList.toggle("active",b.dataset.mode===mode));
+}
+function save(){
+  const s={out,color,mode,slots:{}};
+  cells.forEach(c=> s.slots[c.dataset.id]=c.dataset.color );
+  localStorage.setItem(KEY,JSON.stringify(s));
+}
+function load(){
+  const raw=localStorage.getItem(KEY); if(!raw)return;
+  try{
+    const d=JSON.parse(raw);
+    out=d.out||out; color=d.color||color; mode=d.mode||mode;
+    Object.entries(d.slots).forEach(([id,co])=>{
+      const c=cells.find(x=>x.dataset.id===id);
+      if(c) c.dataset.color=co, c.style.background=colorCSS(co);
+    });
+  }catch(e){ console.warn("読込エラー→初期化",e); }
+}
+
+/*=== Grid生成 ===*/
+(function(){
+  const g=document.getElementById("grid");
+  const A="A".charCodeAt(0);
+
+  layout.forEach((n,colIndex)=>{
+    const col=document.createElement("div");
+    col.className="col";
+    for(let r=1;r<=n;r++){
+      const id=String.fromCharCode(A+colIndex)+r;
+      const div=document.createElement("div");
+      div.className="cell"; div.dataset.id=id; div.dataset.color="none"; div.innerText=id;
+      div.onclick=()=>tap(div);
+      cells.push(div); col.appendChild(div);
+    }
+    g.appendChild(col);
+  });
+
+  load(); update();
+})();
+</script>
+</body>
+</html>
